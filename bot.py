@@ -739,7 +739,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         data = await fetch_sms_cached()
         text = format_stats_message(
             data.get("total", 0),
-            len(data.get("records", [])),
+            len(data.get("data", [])),
             otp_count,
             total_sms_today,
         )
@@ -980,7 +980,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 d = await fetch_sms_cached()
                 stats_text = format_stats_message(
                     d.get("total", 0),
-                    len(d.get("records", [])),
+                    len(d.get("data", [])),
                     otp_count,
                     total_sms_today,
                 )
@@ -1015,7 +1015,7 @@ async def poll_sms(context: ContextTypes.DEFAULT_TYPE) -> None:
 
     try:
         data = await fetch_sms_cached()
-        records = data.get("records", [])
+        records = data.get("data", [])
 
         if is_first_run:
             for rec in records:
@@ -1153,7 +1153,7 @@ async def poll_numbers(context: ContextTypes.DEFAULT_TYPE) -> None:
 
     try:
         data = await fetch_numbers_cached()
-        records = data.get("records", [])
+        records = data.get("data", [])
 
         if is_first_num_run:
             for rec in records:
