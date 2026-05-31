@@ -9,10 +9,14 @@ load_dotenv(override=True)
 
 # Telegram
 BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
-OWNER_CHAT_ID: int = int(os.getenv("OWNER_CHAT_ID", "0"))
+
+# Owner IDs (supports multiple owners, comma-separated)
+_raw_ids = os.getenv("OWNER_CHAT_IDS", "") or os.getenv("OWNER_CHAT_ID", "0")
+OWNER_IDS: list[int] = [int(x.strip()) for x in _raw_ids.split(",") if x.strip().isdigit()]
+OWNER_CHAT_ID: int = OWNER_IDS[0] if OWNER_IDS else 0  # Primary owner (backward compat)
 
 # Upstream 0xhawk API
-UPSTREAM_API_URL: str = os.getenv("UPSTREAM_API_URL", "https://0xhawk-api.up.railway.app")
+UPSTREAM_API_URL: str = os.getenv("UPSTREAM_API_URL", "https://amanbilalshah.up.railway.app")
 
 # Forwarding toggle
 FORWARD_SMS: bool = os.getenv("FORWARD_SMS", "true").lower() == "true"

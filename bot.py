@@ -29,6 +29,7 @@ from telegram.constants import ParseMode
 from config import (
     BOT_TOKEN,
     OWNER_CHAT_ID,
+    OWNER_IDS,
     UPSTREAM_API_URL,
     FORWARD_SMS,
     SMS_POLL_INTERVAL,
@@ -610,7 +611,11 @@ async def _cached(key: str, cache: dict, loader) -> dict:
 #  Access Control
 # ──────────────────────────────────────────────────────────────────────────────
 def is_allowed(user_id: int) -> bool:
-    return user_id == OWNER_CHAT_ID or user_id in approved_users
+    return user_id in OWNER_IDS or user_id in approved_users
+
+
+def is_owner(user_id: int) -> bool:
+    return user_id in OWNER_IDS
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -623,7 +628,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user_id = user.id
 
     if not is_allowed(user_id):
-        # Send access request to owner
+        # Send access request to all owners
         if user_id not in pending_users:
             pending_users[user_id] = {
                 "first_name": user.first_name or "",
@@ -652,20 +657,24 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 ],
             ]
 
-            try:
-                await raw_send(BOT_TOKEN, OWNER_CHAT_ID, text, rows)
-            except Exception:
-                # Fallback to SDK
-                kb = InlineKeyboardMarkup([
-                    [
-                        InlineKeyboardButton("✅ Approve", callback_data=f"approve:{user_id}"),
-                        InlineKeyboardButton("❌ Decline", callback_data=f"decline:{user_id}"),
-                    ],
-                ])
-                await context.bot.send_message(
-                    OWNER_CHAT_ID, text=_strip_tg_emoji(text),
-                    parse_mode=ParseMode.HTML, reply_markup=kb,
-                )
+            for owner_id in OWNER_IDS:
+                try:
+                    await raw_send(BOT_TOKEN, owner_id, text, rows)
+                except Exception:
+                    # Fallback to SDK
+                    kb = InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("✅ Approve", callback_data=f"approve:{user_id}"),
+                            InlineKeyboardButton("❌ Decline", callback_data=f"decline:{user_id}"),
+                        ],
+                    ])
+                    try:
+                        await context.bot.send_message(
+                            owner_id, text=_strip_tg_emoji(text),
+                            parse_mode=ParseMode.HTML, reply_markup=kb,
+                        )
+                    except Exception:
+                        pass
 
         await update.message.reply_text(
             f'{ce("🔒")} <b>ACCESS REQUIRED</b> {ce("🔒")}\n'
@@ -768,11 +777,11 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.effective_user.id != OWNER_CHAT_ID:
+    if not is_owner(update.effective_user.id):
         return
 
     approved_list = ", ".join(
-        str(uid) for uid in approved_users if uid != OWNER_CHAT_ID
+        str(uid) for uid in approved_users if uid not in OWNER_IDS
     ) or "none"
 
     pending_list = ", ".join(
@@ -793,7 +802,7 @@ async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_testmsg(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.effective_user.id != OWNER_CHAT_ID:
+    if not is_owner(update.effective_user.id):
         return
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -855,7 +864,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     try:
         # ── Owner-only: approve / decline ──
         if data.startswith("approve:") or data.startswith("decline:"):
-            if actor_id != OWNER_CHAT_ID:
+            if not is_owner(actor_id):
                 await query.answer("❌ Only the owner can do this.", show_alert=True)
                 return
 
@@ -1066,31 +1075,39 @@ async def poll_sms(context: ContextTypes.DEFAULT_TYPE) -> None:
                     otp_count += 1
                     text = format_otp_message(sms)
                     rows = build_otp_rows(sms, store_id)
-                    try:
-                        await raw_send(BOT_TOKEN, OWNER_CHAT_ID, text, rows)
-                    except Exception:
-                        # Fallback to SDK
-                        kb = build_otp_keyboard(sms, store_id)
-                        await context.bot.send_message(
-                            OWNER_CHAT_ID,
-                            text=_strip_tg_emoji(text),
-                            parse_mode=ParseMode.HTML,
-                            reply_markup=kb,
-                        )
+                    for owner_id in OWNER_IDS:
+                        try:
+                            await raw_send(BOT_TOKEN, owner_id, text, rows)
+                        except Exception:
+                            # Fallback to SDK
+                            kb = build_otp_keyboard(sms, store_id)
+                            try:
+                                await context.bot.send_message(
+                                    owner_id,
+                                    text=_strip_tg_emoji(text),
+                                    parse_mode=ParseMode.HTML,
+                                    reply_markup=kb,
+                                )
+                            except Exception:
+                                pass
                     logger.info(f"OTP SMS sent: {sms['phone']} → {otp}")
                 else:
                     text = format_sms_message(sms)
                     rows = build_sms_rows(sms, store_id)
-                    try:
-                        await raw_send(BOT_TOKEN, OWNER_CHAT_ID, text, rows)
-                    except Exception:
-                        kb = build_sms_keyboard(sms, store_id)
-                        await context.bot.send_message(
-                            OWNER_CHAT_ID,
-                            text=_strip_tg_emoji(text),
-                            parse_mode=ParseMode.HTML,
-                            reply_markup=kb,
-                        )
+                    for owner_id in OWNER_IDS:
+                        try:
+                            await raw_send(BOT_TOKEN, owner_id, text, rows)
+                        except Exception:
+                            kb = build_sms_keyboard(sms, store_id)
+                            try:
+                                await context.bot.send_message(
+                                    owner_id,
+                                    text=_strip_tg_emoji(text),
+                                    parse_mode=ParseMode.HTML,
+                                    reply_markup=kb,
+                                )
+                            except Exception:
+                                pass
                     logger.info(f"SMS sent: {sms['phone']}")
 
             except Exception as err:
@@ -1103,11 +1120,15 @@ async def poll_sms(context: ContextTypes.DEFAULT_TYPE) -> None:
                     logger.warning(f"Markup error, retrying plain: {err_msg}")
                     try:
                         plain_text = format_otp_message(sms) if (has_otp and otp) else format_sms_message(sms)
-                        await context.bot.send_message(
-                            OWNER_CHAT_ID,
-                            text=_strip_tg_emoji(plain_text),
-                            parse_mode=ParseMode.HTML,
-                        )
+                        for owner_id in OWNER_IDS:
+                            try:
+                                await context.bot.send_message(
+                                    owner_id,
+                                    text=_strip_tg_emoji(plain_text),
+                                    parse_mode=ParseMode.HTML,
+                                )
+                            except Exception:
+                                pass
                     except Exception as fallback_err:
                         logger.error(f"Plain-text fallback also failed: {fallback_err}")
                 else:
@@ -1199,14 +1220,18 @@ async def poll_numbers(context: ContextTypes.DEFAULT_TYPE) -> None:
                 if extra > 0:
                     text += f'\n╰ <i>+{extra} more...</i>'
 
-            try:
-                await context.bot.send_message(
-                    OWNER_CHAT_ID, text=text, parse_mode=ParseMode.HTML,
-                )
-            except Exception:
-                await context.bot.send_message(
-                    OWNER_CHAT_ID, text=_strip_tg_emoji(text), parse_mode=ParseMode.HTML,
-                )
+            for owner_id in OWNER_IDS:
+                try:
+                    await context.bot.send_message(
+                        owner_id, text=text, parse_mode=ParseMode.HTML,
+                    )
+                except Exception:
+                    try:
+                        await context.bot.send_message(
+                            owner_id, text=_strip_tg_emoji(text), parse_mode=ParseMode.HTML,
+                        )
+                    except Exception:
+                        pass
             logger.info(f"New range notification sent: {range_name} ({len(phones)} numbers)")
 
         # Notify: new phones in existing ranges
@@ -1230,14 +1255,18 @@ async def poll_numbers(context: ContextTypes.DEFAULT_TYPE) -> None:
             if extra > 0:
                 text += f'\n╰ <i>+{extra} more...</i>'
 
-            try:
-                await context.bot.send_message(
-                    OWNER_CHAT_ID, text=text, parse_mode=ParseMode.HTML,
-                )
-            except Exception:
-                await context.bot.send_message(
-                    OWNER_CHAT_ID, text=_strip_tg_emoji(text), parse_mode=ParseMode.HTML,
-                )
+            for owner_id in OWNER_IDS:
+                try:
+                    await context.bot.send_message(
+                        owner_id, text=text, parse_mode=ParseMode.HTML,
+                    )
+                except Exception:
+                    try:
+                        await context.bot.send_message(
+                            owner_id, text=_strip_tg_emoji(text), parse_mode=ParseMode.HTML,
+                        )
+                    except Exception:
+                        pass
             logger.info(f"New numbers notification sent: {range_name} ({len(phones)} numbers)")
 
     except Exception as err:
@@ -1251,14 +1280,15 @@ def main() -> None:
     if not BOT_TOKEN:
         logger.error("TELEGRAM_BOT_TOKEN not set — exiting")
         return
-    if not OWNER_CHAT_ID:
-        logger.error("OWNER_CHAT_ID not set — exiting")
+    if not OWNER_IDS:
+        logger.error("OWNER_CHAT_IDS not set — exiting")
         return
 
-    # Pre-approve the owner
-    approved_users.add(OWNER_CHAT_ID)
+    # Pre-approve all owners
+    for oid in OWNER_IDS:
+        approved_users.add(oid)
 
-    logger.info(f"Starting Zone SMS Monitor Bot (owner={OWNER_CHAT_ID})")
+    logger.info(f"Starting Zone SMS Monitor Bot (owners={OWNER_IDS})")
 
     # Build application
     app = ApplicationBuilder().token(BOT_TOKEN).build()
